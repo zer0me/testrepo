@@ -1,0 +1,58 @@
+---
+import Base from '../../layouts/Base.astro';
+import TablaPrecios from '../../components/TablaPrecios.astro';
+import SelectorDistrito from '../../components/SelectorDistrito.astro';
+import { getDb, schema } from '../../db';
+import { resolverPrecios } from '../../lib/precios';
+import { listarDistritos, distritoSeleccionado } from '../../lib/distrito';
+import { lunesDeSemana } from '../../lib/util';
+
+const { usuario, suscripcion, esAdmin } = Astro.locals;
+const tieneAcceso = esAdmin || suscripcion != null;
+
+const db = getDb(Astro.locals.runtime.env.DB);
+const distritoId = distritoSeleccionado(Astro);
+const [distritos, categorias, precios] = await Promise.all([
+  listarDistritos(db),
+  db.select().from(schema.categorias).all(),
+  resolverPrecios(db, distritoId, lunesDeSemana()),
+]);
+
+const CODIGOS_MUESTRA = ['03.001', '03.003', '03.005', '03.008', '04.001', '04.002', '05.001', '12.002', '12.004', '13.001'];
+const visibles = tieneAcceso ? precios : precios.filter((p) => CODIGOS_MUESTRA.includes(p.codigo));
+const distritoNombre = distritos.find((d) => d.id === distritoId)?.nombre;
+const semana = lunesDeSemana();
+---
+
+<Base titulo="Tabla de precios | PreciosPY">
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Tabla de precios {distritoNombre ? `· ${distritoNombre}` : '· referencia nacional'}</h1>
+      <p class="text-sm text-stone-500">Semana del {semana}. Precios en guaraníes, IVA incluido.</p>
+    </div>
+    <SelectorDistrito distritos={distritos} seleccionado={distritoId} />
+  </div>
+
+  {
+    !tieneAcceso && (
+      <div class="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-5">
+        <h2 class="mb-1 font-bold text-stone-800">Estás viendo la muestra gratuita ({visibles.length} de {precios.length} ítems)</h2>
+        <p class="mb-3 text-sm text-stone-700">
+          Con la suscripción accedés a la tabla completa de todos los rubros, en todos los distritos,
+          con variación semanal.
+        </p>
+        {usuario ? (
+          <a href="/cuenta" class="inline-block rounded bg-amber-500 px-4 py-2 font-semibold text-stone-900 hover:bg-amber-400">
+            Activar suscripción — USD 1/mes
+          </a>
+        ) : (
+          <a href="/auth/registro" class="inline-block rounded bg-amber-500 px-4 py-2 font-semibold text-stone-900 hover:bg-amber-400">
+            Crear cuenta y suscribirme — USD 1/mes
+          </a>
+        )}
+      </div>
+    )
+  }
+
+  <TablaPrecios precios={visibles} categorias={categorias} />
+</Base>

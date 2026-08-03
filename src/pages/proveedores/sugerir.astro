@@ -1,0 +1,84 @@
+---
+import Base from '../../layouts/Base.astro';
+import { getDb, schema } from '../../db';
+import { listarDistritos } from '../../lib/distrito';
+import { ahora } from '../../lib/util';
+
+const usuario = Astro.locals.usuario;
+if (!usuario) return Astro.redirect('/auth/login?next=/proveedores/sugerir');
+
+const db = getDb(Astro.locals.runtime.env.DB);
+const distritos = await listarDistritos(db);
+let error: string | null = null;
+let enviado = false;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const nombre = String(form.get('nombre') ?? '').trim().slice(0, 120);
+  const tipo = String(form.get('tipo'));
+  const distritoId = Number(form.get('distrito')) || null;
+  const telefono = String(form.get('telefono') ?? '').trim().slice(0, 40);
+  const descripcion = String(form.get('descripcion') ?? '').trim().slice(0, 500);
+
+  if (!nombre || !['insumos', 'servicios', 'casa_comercial'].includes(tipo)) {
+    error = 'Completá al menos el nombre y el tipo de proveedor.';
+  } else {
+    await db.insert(schema.proveedores).values({
+      nombre,
+      tipo: tipo as 'insumos' | 'servicios' | 'casa_comercial',
+      distritoId,
+      telefono,
+      descripcion,
+      estado: 'pendiente',
+      creadoEl: ahora(),
+    });
+    enviado = true;
+  }
+}
+---
+
+<Base titulo="Sugerir proveedor | PreciosPY">
+  <div class="mx-auto max-w-lg">
+    <h1 class="mb-2 text-2xl font-bold">Sugerir un proveedor</h1>
+    <p class="mb-4 text-sm text-stone-600">
+      La sugerencia queda pendiente hasta que la revisemos y aparezca en el directorio.
+    </p>
+    {enviado && (
+      <p class="mb-4 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-800">
+        ¡Gracias! Recibimos la sugerencia y la vamos a revisar pronto.
+        <a href="/proveedores" class="font-semibold underline">Volver al directorio</a>
+      </p>
+    )}
+    {error && <p class="mb-4 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+    <form method="POST" class="space-y-4 rounded-lg border border-stone-200 bg-white p-6">
+      <div>
+        <label class="mb-1 block text-sm font-medium" for="nombre">Nombre del proveedor</label>
+        <input id="nombre" name="nombre" required class="w-full rounded border border-stone-300 px-3 py-2" />
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium" for="tipo">Tipo</label>
+        <select id="tipo" name="tipo" required class="w-full rounded border border-stone-300 bg-white px-3 py-2">
+          <option value="insumos">Vendedor de insumos</option>
+          <option value="casa_comercial">Casa comercial</option>
+          <option value="servicios">Servicios varios</option>
+        </select>
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium" for="distrito">Distrito</label>
+        <select id="distrito" name="distrito" class="w-full rounded border border-stone-300 bg-white px-3 py-2">
+          <option value="">No sé / varios</option>
+          {distritos.map((d) => <option value={d.id}>{d.nombre} · {d.departamento}</option>)}
+        </select>
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium" for="telefono">Teléfono (opcional)</label>
+        <input id="telefono" name="telefono" class="w-full rounded border border-stone-300 px-3 py-2" />
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium" for="descripcion">¿Qué vende o qué servicio da?</label>
+        <textarea id="descripcion" name="descripcion" rows="3" class="w-full rounded border border-stone-300 px-3 py-2"></textarea>
+      </div>
+      <button class="w-full rounded bg-amber-500 py-2.5 font-semibold text-stone-900 hover:bg-amber-400 cursor-pointer">Enviar sugerencia</button>
+    </form>
+  </div>
+</Base>

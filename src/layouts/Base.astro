@@ -1,0 +1,56 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  titulo?: string;
+  descripcion?: string;
+}
+
+const { titulo = 'Precios de Construcción PY', descripcion = 'Precios actualizados de materiales, mano de obra y logística de la construcción, distrito por distrito del Paraguay.' } = Astro.props;
+const { usuario, esAdmin } = Astro.locals;
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{titulo}</title>
+    <meta name="description" content={descripcion} />
+  </head>
+  <body class="min-h-screen bg-stone-50 text-stone-900 flex flex-col">
+    <header class="bg-stone-900 text-stone-100">
+      <nav class="mx-auto max-w-6xl px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+        <a href="/" class="font-bold text-lg tracking-tight text-amber-400">🏗️ PreciosPY</a>
+        <a href="/precios" class="hover:text-amber-300">Precios</a>
+        <a href="/proveedores" class="hover:text-amber-300">Proveedores</a>
+        <span class="flex-1"></span>
+        {esAdmin && <a href="/admin" class="hover:text-amber-300">Admin</a>}
+        {
+          usuario ? (
+            <>
+              <a href="/cuenta" class="hover:text-amber-300">{usuario.nombre}</a>
+              <form method="POST" action="/api/auth/logout">
+                <button class="text-stone-400 hover:text-amber-300 cursor-pointer">Salir</button>
+              </form>
+            </>
+          ) : (
+            <>
+              <a href="/auth/login" class="hover:text-amber-300">Ingresar</a>
+              <a href="/auth/registro" class="rounded bg-amber-500 px-3 py-1 font-semibold text-stone-900 hover:bg-amber-400">Crear cuenta</a>
+            </>
+          )
+        }
+      </nav>
+    </header>
+    <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+      <slot />
+    </main>
+    <footer class="border-t border-stone-200 bg-white">
+      <div class="mx-auto max-w-6xl px-4 py-6 text-sm text-stone-500">
+        Precios de referencia del mercado paraguayo, actualizados semanalmente por distrito.
+        Los valores son orientativos y no constituyen cotización formal.
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,103 @@
+---
+import { desc, eq } from 'drizzle-orm';
+import Base from '../../layouts/Base.astro';
+import { getDb, schema } from '../../db';
+
+const db = getDb(Astro.locals.runtime.env.DB);
+let mensaje: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const accion = String(form.get('accion'));
+
+  if (accion === 'aprobar' || accion === 'eliminar') {
+    const id = Number(form.get('proveedor_id'));
+    if (Number.isInteger(id)) {
+      if (accion === 'aprobar') {
+        await db.update(schema.proveedores).set({ estado: 'activo' }).where(eq(schema.proveedores.id, id));
+        mensaje = 'Proveedor publicado en el directorio.';
+      } else {
+        await db.delete(schema.calificaciones).where(eq(schema.calificaciones.proveedorId, id));
+        await db.delete(schema.proveedores).where(eq(schema.proveedores.id, id));
+        mensaje = 'Proveedor eliminado.';
+      }
+    }
+  } else if (accion === 'ocultar-resena' || accion === 'mostrar-resena') {
+    const id = Number(form.get('calificacion_id'));
+    if (Number.isInteger(id)) {
+      await db
+        .update(schema.calificaciones)
+        .set({ estado: accion === 'ocultar-resena' ? 'oculta' : 'publicada' })
+        .where(eq(schema.calificaciones.id, id));
+      mensaje = accion === 'ocultar-resena' ? 'Reseña oculta.' : 'Reseña visible de nuevo.';
+    }
+  }
+}
+
+const [pendientes, resenas] = await Promise.all([
+  db.select().from(schema.proveedores).where(eq(schema.proveedores.estado, 'pendiente')).all(),
+  db
+    .select({ calificacion: schema.calificaciones, proveedor: schema.proveedores.nombre, autor: schema.usuarios.nombre })
+    .from(schema.calificaciones)
+    .innerJoin(schema.proveedores, eq(schema.calificaciones.proveedorId, schema.proveedores.id))
+    .innerJoin(schema.usuarios, eq(schema.calificaciones.usuarioId, schema.usuarios.id))
+    .orderBy(desc(schema.calificaciones.actualizadoEl))
+    .limit(50)
+    .all(),
+]);
+---
+
+<Base titulo="Proveedores | Admin">
+  <a href="/admin" class="text-sm text-stone-500 hover:text-amber-700">← Panel</a>
+  <h1 class="mt-2 mb-4 text-2xl font-bold">Proveedores y reseñas</h1>
+  {mensaje && <p class="mb-4 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-800">{mensaje}</p>}
+
+  <section class="mb-8">
+    <h2 class="mb-3 text-lg font-bold">Sugerencias pendientes ({pendientes.length})</h2>
+    {pendientes.length === 0 && <p class="rounded border border-stone-200 bg-white p-4 text-sm text-stone-500">No hay sugerencias pendientes.</p>}
+    <div class="space-y-2">
+      {
+        pendientes.map((p) => (
+          <div class="flex flex-wrap items-center gap-3 rounded-lg border border-stone-200 bg-white p-3 text-sm">
+            <span class="font-medium">{p.nombre}</span>
+            <span class="rounded bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600">{p.tipo}</span>
+            {p.telefono && <span class="text-stone-500">{p.telefono}</span>}
+            {p.descripcion && <span class="text-stone-500">{p.descripcion}</span>}
+            <span class="flex-1" />
+            <form method="POST" class="flex gap-2">
+              <input type="hidden" name="proveedor_id" value={p.id} />
+              <button name="accion" value="aprobar" class="rounded bg-green-600 px-3 py-1 text-xs font-semibold text-white hover:bg-green-500 cursor-pointer">Aprobar</button>
+              <button name="accion" value="eliminar" class="rounded bg-stone-200 px-3 py-1 text-xs font-semibold text-stone-700 hover:bg-red-100 cursor-pointer">Eliminar</button>
+            </form>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  <section>
+    <h2 class="mb-3 text-lg font-bold">Últimas reseñas</h2>
+    <div class="space-y-2">
+      {
+        resenas.map((r) => (
+          <div class="flex flex-wrap items-center gap-3 rounded-lg border border-stone-200 bg-white p-3 text-sm">
+            <span class="font-medium">{r.proveedor}</span>
+            <span class="text-amber-500">{'★'.repeat(r.calificacion.estrellas)}</span>
+            <span class="text-stone-600">{r.autor}:</span>
+            <span class="max-w-md truncate text-stone-500">{r.calificacion.comentario}</span>
+            {r.calificacion.estado === 'oculta' && <span class="rounded bg-red-100 px-1.5 py-0.5 text-xs text-red-700">oculta</span>}
+            <span class="flex-1" />
+            <form method="POST">
+              <input type="hidden" name="calificacion_id" value={r.calificacion.id} />
+              {r.calificacion.estado === 'publicada' ? (
+                <button name="accion" value="ocultar-resena" class="text-xs text-red-700 underline cursor-pointer">Ocultar</button>
+              ) : (
+                <button name="accion" value="mostrar-resena" class="text-xs text-green-700 underline cursor-pointer">Mostrar</button>
+              )}
+            </form>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+</Base>

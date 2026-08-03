@@ -1,0 +1,80 @@
+---
+import { eq } from 'drizzle-orm';
+import Base from '../../layouts/Base.astro';
+import { getDb, schema } from '../../db';
+import { ahora, lunesDeSemana } from '../../lib/util';
+
+const db = getDb(Astro.locals.runtime.env.DB);
+let resumen: string | null = null;
+const erroresFilas: string[] = [];
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const csv = String(form.get('csv') ?? '').trim();
+  const semana = lunesDeSemana();
+
+  const [itemsTodos, distritosTodos] = await Promise.all([
+    db.select().from(schema.items).all(),
+    db.select().from(schema.distritos).all(),
+  ]);
+  const itemPorCodigo = new Map(itemsTodos.map((i) => [i.codigo, i]));
+  const distritoPorNombre = new Map(distritosTodos.map((d) => [d.nombre.toLowerCase(), d]));
+
+  let ok = 0;
+  const lineas = csv.split('\n').map((l) => l.trim()).filter(Boolean);
+  for (const [n, linea] of lineas.entries()) {
+    if (n === 0 && /codigo/i.test(linea)) continue; // encabezado opcional
+    const [codigo, distritoNombre, precioStr] = linea.split(/[;,]/).map((c) => c?.trim() ?? '');
+    const item = itemPorCodigo.get(codigo);
+    const precio = Number(precioStr?.replace(/\./g, '').replace(',', '.'));
+    const distrito = distritoNombre ? distritoPorNombre.get(distritoNombre.toLowerCase()) : undefined;
+
+    if (!item) {
+      erroresFilas.push(`Línea ${n + 1}: código "${codigo}" no existe.`);
+    } else if (distritoNombre && !distrito) {
+      erroresFilas.push(`Línea ${n + 1}: distrito "${distritoNombre}" no encontrado.`);
+    } else if (!Number.isFinite(precio) || precio <= 0) {
+      erroresFilas.push(`Línea ${n + 1}: precio inválido "${precioStr}".`);
+    } else {
+      await db.insert(schema.precios).values({
+        itemId: item.id,
+        distritoId: distrito?.id ?? null,
+        precioGs: precio,
+        fechaSemana: semana,
+        fuenteId: 1,
+        estado: 'manual',
+        creadoEl: ahora(),
+      });
+      ok++;
+    }
+  }
+  resumen = `${ok} precios importados para la semana ${semana}. ${erroresFilas.length} filas con error.`;
+}
+---
+
+<Base titulo="Importar CSV | Admin">
+  <a href="/admin" class="text-sm text-stone-500 hover:text-amber-700">← Panel</a>
+  <h1 class="mt-2 mb-4 text-2xl font-bold">Importar precios (CSV)</h1>
+
+  {resumen && <p class="mb-2 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-800">{resumen}</p>}
+  {erroresFilas.length > 0 && (
+    <ul class="mb-4 list-inside list-disc rounded border border-red-300 bg-red-50 p-3 text-xs text-red-800">
+      {erroresFilas.slice(0, 20).map((e) => <li>{e}</li>)}
+    </ul>
+  )}
+
+  <div class="rounded-lg border border-stone-200 bg-white p-6">
+    <p class="mb-3 text-sm text-stone-600">
+      Formato: <code class="rounded bg-stone-100 px-1 text-xs">codigo_item;distrito;precio_gs</code> — una fila por precio.
+      Distrito vacío = referencia nacional. Ejemplo:
+    </p>
+    <pre class="mb-4 rounded bg-stone-100 p-3 text-xs">codigo;distrito;precio
+03.001;Encarnación;60000
+03.001;San Lázaro (Vallemí);50000
+12.002;;180000</pre>
+    <form method="POST">
+      <textarea name="csv" rows="10" required placeholder="03.001;Encarnación;60000" class="mb-3 w-full rounded border border-stone-300 px-3 py-2 font-mono text-xs"></textarea>
+      <button class="rounded bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-900 hover:bg-amber-400 cursor-pointer">Importar</button>
+    </form>
+  </div>
+</Base>

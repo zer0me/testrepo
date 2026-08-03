@@ -1,0 +1,39 @@
+---
+import type { DistritoConDepto } from '../lib/distrito';
+
+interface Props {
+  distritos: DistritoConDepto[];
+  seleccionado: number | null;
+}
+
+const { distritos, seleccionado } = Astro.props;
+
+const porDepto = new Map<string, DistritoConDepto[]>();
+for (const d of distritos) {
+  if (!porDepto.has(d.departamento)) porDepto.set(d.departamento, []);
+  porDepto.get(d.departamento)!.push(d);
+}
+---
+
+<form method="GET" class="flex items-center gap-2">
+  <label for="selector-distrito" class="text-sm font-medium text-stone-600">📍 Ver precios en:</label>
+  <select
+    id="selector-distrito"
+    name="d"
+    class="rounded border border-stone-300 bg-white px-2 py-1.5 text-sm"
+    onchange="this.form.submit()"
+  >
+    <option value="0" selected={seleccionado == null}>Referencia nacional</option>
+    {
+      [...porDepto.entries()].map(([depto, ds]) => (
+        <optgroup label={depto}>
+          {ds.map((d) => (
+            <option value={d.id} selected={d.id === seleccionado}>
+              {d.nombre}
+            </option>
+          ))}
+        </optgroup>
+      ))
+    }
+  </select>
+</form>

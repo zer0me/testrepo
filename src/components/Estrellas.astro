@@ -1,0 +1,16 @@
+---
+interface Props {
+  valor: number; // 0–5
+  cantidad?: number;
+}
+const { valor, cantidad } = Astro.props;
+const redondeado = Math.round(valor);
+---
+
+<span class="inline-flex items-center gap-1 text-sm">
+  <span class="text-amber-500" aria-label={`${valor.toFixed(1)} de 5 estrellas`}>
+    {'★'.repeat(redondeado)}<span class="text-stone-300">{'★'.repeat(5 - redondeado)}</span>
+  </span>
+  {valor > 0 && <span class="font-semibold">{valor.toFixed(1)}</span>}
+  {cantidad != null && <span class="text-stone-500">({cantidad})</span>}
+</span>

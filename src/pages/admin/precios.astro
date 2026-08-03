@@ -1,0 +1,109 @@
+---
+import { desc, eq } from 'drizzle-orm';
+import Base from '../../layouts/Base.astro';
+import { getDb, schema } from '../../db';
+import { listarDistritos } from '../../lib/distrito';
+import { ahora, formatGs, lunesDeSemana } from '../../lib/util';
+
+const db = getDb(Astro.locals.runtime.env.DB);
+let mensaje: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const accion = String(form.get('accion'));
+
+  if (accion === 'aprobar' || accion === 'rechazar') {
+    const precioId = Number(form.get('precio_id'));
+    if (Number.isInteger(precioId)) {
+      if (accion === 'aprobar') {
+        await db.update(schema.precios).set({ estado: 'revisado' }).where(eq(schema.precios.id, precioId));
+        mensaje = 'Precio aprobado y publicado.';
+      } else {
+        await db.delete(schema.precios).where(eq(schema.precios.id, precioId));
+        mensaje = 'Borrador descartado.';
+      }
+    }
+  } else if (accion === 'cargar') {
+    const itemId = Number(form.get('item_id'));
+    const distritoId = Number(form.get('distrito_id')) || null;
+    const precioGs = Number(form.get('precio_gs'));
+    if (Number.isInteger(itemId) && precioGs > 0) {
+      await db.insert(schema.precios).values({
+        itemId,
+        distritoId,
+        precioGs,
+        fechaSemana: lunesDeSemana(),
+        fuenteId: 1, // Carga manual
+        estado: 'manual',
+        creadoEl: ahora(),
+      });
+      mensaje = 'Precio cargado.';
+    } else {
+      mensaje = 'Ítem o precio inválido.';
+    }
+  }
+}
+
+const [borradores, itemsTodos, distritos] = await Promise.all([
+  db
+    .select({ precio: schema.precios, item: schema.items, fuente: schema.fuentes, distrito: schema.distritos })
+    .from(schema.precios)
+    .innerJoin(schema.items, eq(schema.precios.itemId, schema.items.id))
+    .leftJoin(schema.fuentes, eq(schema.precios.fuenteId, schema.fuentes.id))
+    .leftJoin(schema.distritos, eq(schema.precios.distritoId, schema.distritos.id))
+    .where(eq(schema.precios.estado, 'borrador'))
+    .orderBy(desc(schema.precios.creadoEl))
+    .limit(100)
+    .all(),
+  db.select().from(schema.items).where(eq(schema.items.activo, true)).all(),
+  listarDistritos(db),
+]);
+---
+
+<Base titulo="Precios | Admin">
+  <a href="/admin" class="text-sm text-stone-500 hover:text-amber-700">← Panel</a>
+  <h1 class="mt-2 mb-4 text-2xl font-bold">Cola de revisión y carga de precios</h1>
+  {mensaje && <p class="mb-4 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-800">{mensaje}</p>}
+
+  <section class="mb-8">
+    <h2 class="mb-3 text-lg font-bold">Borradores del scraper ({borradores.length})</h2>
+    {borradores.length === 0 && <p class="rounded border border-stone-200 bg-white p-4 text-sm text-stone-500">No hay precios pendientes de revisión.</p>}
+    <div class="space-y-2">
+      {
+        borradores.map((b) => (
+          <div class="flex flex-wrap items-center gap-3 rounded-lg border border-stone-200 bg-white p-3 text-sm">
+            <span class="font-mono text-xs text-stone-400">{b.item.codigo}</span>
+            <span class="font-medium">{b.item.nombre}</span>
+            <span class="text-stone-500">{b.distrito?.nombre ?? 'Nacional'}</span>
+            <span class="font-bold">{formatGs(b.precio.precioGs)}</span>
+            <span class="text-xs text-stone-400">{b.fuente?.nombre} · {b.precio.fechaSemana}</span>
+            <span class="flex-1" />
+            <form method="POST" class="flex gap-2">
+              <input type="hidden" name="precio_id" value={b.precio.id} />
+              <button name="accion" value="aprobar" class="rounded bg-green-600 px-3 py-1 text-xs font-semibold text-white hover:bg-green-500 cursor-pointer">Aprobar</button>
+              <button name="accion" value="rechazar" class="rounded bg-stone-200 px-3 py-1 text-xs font-semibold text-stone-700 hover:bg-red-100 cursor-pointer">Descartar</button>
+            </form>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="rounded-lg border border-stone-200 bg-white p-6">
+    <h2 class="mb-3 text-lg font-bold">Carga manual de precio</h2>
+    <p class="mb-3 text-xs text-stone-500">Se registra para la semana en curso ({lunesDeSemana()}). Ideal para mano de obra y logística.</p>
+    <form method="POST" class="grid gap-3 sm:grid-cols-[2fr_2fr_1fr_auto]">
+      <input type="hidden" name="accion" value="cargar" />
+      <select name="item_id" required class="rounded border border-stone-300 bg-white px-2 py-2 text-sm">
+        <option value="">Ítem…</option>
+        {itemsTodos.map((i) => <option value={i.id}>{i.codigo} · {i.nombre} ({i.unidad})</option>)}
+      </select>
+      <select name="distrito_id" class="rounded border border-stone-300 bg-white px-2 py-2 text-sm">
+        <option value="">Referencia nacional</option>
+        {distritos.map((d) => <option value={d.id}>{d.nombre} · {d.departamento}</option>)}
+      </select>
+      <input name="precio_gs" type="number" min="1" step="any" required placeholder="Precio ₲" class="rounded border border-stone-300 px-2 py-2 text-sm" />
+      <button class="rounded bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-900 hover:bg-amber-400 cursor-pointer">Cargar</button>
+    </form>
+  </section>
+</Base>

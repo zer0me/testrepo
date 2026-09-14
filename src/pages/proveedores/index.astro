@@ -8,14 +8,15 @@ import { listarDistritos } from '../../lib/distrito';
 const db = getDb(Astro.locals.runtime.env.DB);
 const filtroTipo = Astro.url.searchParams.get('tipo');
 const filtroDistrito = Number(Astro.url.searchParams.get('distrito')) || null;
+const busqueda = (Astro.url.searchParams.get('q') ?? '').trim();
 
 const condiciones = [eq(schema.proveedores.estado, 'activo')];
-if (filtroTipo === 'insumos' || filtroTipo === 'servicios' || filtroTipo === 'casa_comercial') {
+if (filtroTipo === 'insumos' || filtroTipo === 'servicios' || filtroTipo === 'casa_comercial' || filtroTipo === 'mano_obra') {
   condiciones.push(eq(schema.proveedores.tipo, filtroTipo));
 }
 if (filtroDistrito) condiciones.push(eq(schema.proveedores.distritoId, filtroDistrito));
 
-const [proveedores, distritos, stats] = await Promise.all([
+const [proveedoresTodos, distritos, stats] = await Promise.all([
   db.select().from(schema.proveedores).where(and(...condiciones)).all(),
   listarDistritos(db),
   db
@@ -30,9 +31,14 @@ const [proveedores, distritos, stats] = await Promise.all([
     .all(),
 ]);
 
+const q = busqueda.toLowerCase();
+const proveedores = q
+  ? proveedoresTodos.filter((p) => `${p.nombre} ${p.rubro ?? ''} ${p.descripcion ?? ''} ${p.ciudad ?? ''}`.toLowerCase().includes(q))
+  : proveedoresTodos;
+
 const statPorProveedor = new Map(stats.map((s) => [s.proveedorId, s]));
 const nombreDistrito = new Map(distritos.map((d) => [d.id, `${d.nombre}, ${d.departamento}`]));
-const etiquetaTipo = { insumos: 'Insumos', servicios: 'Servicios', casa_comercial: 'Casa comercial' } as const;
+const etiquetaTipo = { insumos: 'Insumos', servicios: 'Servicios', casa_comercial: 'Casa comercial', mano_obra: 'Mano de obra' } as const;
 ---
 
 <Base titulo="Proveedores | PreciosPY">
@@ -47,8 +53,16 @@ const etiquetaTipo = { insumos: 'Insumos', servicios: 'Servicios', casa_comercia
   </div>
 
   <form method="GET" class="mb-6 flex flex-wrap gap-3">
+    <input
+      type="search"
+      name="q"
+      value={busqueda}
+      placeholder="Buscar por rubro o nombre… (ej. electricista)"
+      class="rounded border border-stone-300 bg-white px-3 py-1.5 text-sm sm:w-72"
+    />
     <select name="tipo" class="rounded border border-stone-300 bg-white px-2 py-1.5 text-sm" onchange="this.form.submit()">
       <option value="">Todos los tipos</option>
+      <option value="mano_obra" selected={filtroTipo === 'mano_obra'}>Mano de obra</option>
       <option value="insumos" selected={filtroTipo === 'insumos'}>Insumos</option>
       <option value="casa_comercial" selected={filtroTipo === 'casa_comercial'}>Casas comerciales</option>
       <option value="servicios" selected={filtroTipo === 'servicios'}>Servicios</option>
@@ -72,8 +86,16 @@ const etiquetaTipo = { insumos: 'Insumos', servicios: 'Servicios', casa_comercia
               <span class="shrink-0 rounded bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600">{etiquetaTipo[p.tipo]}</span>
             </div>
             <Estrellas valor={s ? Number(s.promedio) : 0} cantidad={s?.cantidad ?? 0} />
-            <p class="mt-2 line-clamp-2 text-sm text-stone-600">{p.descripcion}</p>
-            {p.distritoId && <p class="mt-2 text-xs text-stone-500">📍 {nombreDistrito.get(p.distritoId)}</p>}
+            {p.rubro && (
+              <p class="mt-2">
+                <span class="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">{p.rubro}</span>
+              </p>
+            )}
+            {p.descripcion && <p class="mt-2 line-clamp-2 text-sm text-stone-600">{p.descripcion}</p>}
+            <p class="mt-2 text-xs text-stone-500">
+              {(p.distritoId || p.ciudad) && <>📍 {p.distritoId ? nombreDistrito.get(p.distritoId) : p.ciudad} </>}
+              {p.coberturaNacional && <span class="text-green-700 font-semibold">🌍 Todo el país</span>}
+            </p>
           </a>
         );
       })

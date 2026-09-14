@@ -31,7 +31,13 @@ calificaciones** tipo Google.
   distrito, mapa de cobertura por distrito, gestión de fuentes, aprobación de proveedores y
   moderación de reseñas.
 - **Directorio de proveedores** (beta, gratuito): calificación 1–5 estrellas + reseña
-  (una por usuario, editable), sugerencias de la comunidad con aprobación.
+  (una por usuario, editable), sugerencias de la comunidad con aprobación. Incluye la
+  sección **Mano de obra**: contactos de la Planilla de Mano de Obra Calificada del grupo
+  ARQ-ASUN (rubro, celular, ciudad, cobertura nacional y referencia laboral), con
+  **sincronización semanal automática** desde el Google Sheet compartido
+  (`src/scraper/manoObra.ts`; los contactos nuevos entran como pendientes de aprobación).
+- **Página `/recursos`**: enlaces a material compartido por la comunidad (planilla de mano
+  de obra, carpeta de trámites Municipalidad/Ministerios, Catastro PY).
 
 ## Desarrollo local
 
@@ -39,6 +45,7 @@ calificaciones** tipo Google.
 npm install
 npm run db:migrate:local   # crea el schema en D1 local
 npm run db:seed:local      # rubros, ítems, distritos y precios iniciales
+npm run db:seed-mo:local   # contactos de mano de obra (planilla ARQ-ASUN)
 npm run build
 npm run preview            # wrangler dev en http://localhost:8788
 ```
@@ -66,6 +73,9 @@ El primer usuario admin: registrate con un email listado en `ADMIN_EMAILS` (wran
 - Conectar fuentes de scraping reales (ferreterías con catálogo público) desde
   `/admin/fuentes` y mapear productos a ítems (`mapeo_fuente_item`).
 - Envío de emails de recordatorio de renovación (hook listo en `src/scraper/index.ts`).
+- Sync de la planilla de mano de obra: el Sheet debe estar compartido como "cualquiera con
+  el enlace" para que el Worker pueda leer su export CSV; verificar tras el deploy el `gid`
+  de la pestaña de datos en la config de la fuente (/admin/fuentes).
 - Completar el listado de distritos (hoy: 49 principales) y densificar precios por distrito.
 
 ## Nota legal sobre datos

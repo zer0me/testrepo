@@ -8,6 +8,13 @@
       "when": 1785723044691,
       "tag": "0000_inicial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1789421222892,
+      "tag": "0001_mano_obra",
+      "breakpoints": true
     }
   ]
 }

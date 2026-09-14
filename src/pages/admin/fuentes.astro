@@ -17,7 +17,8 @@ if (Astro.request.method === 'POST') {
     const r = await correrActualizacionSemanal(env);
     mensaje =
       `Scraper ejecutado: ${r.fuentesOk} fuentes OK, ${r.fuentesError} con error, ` +
-      `${r.preciosPublicados} precios publicados, ${r.preciosEnRevision} a revisión.` +
+      `${r.preciosPublicados} precios publicados, ${r.preciosEnRevision} a revisión. ` +
+      `Sync mano de obra: ${r.moNuevos} nuevos (pendientes de aprobación), ${r.moActualizados} actualizados.` +
       (r.errores.length ? ` Errores: ${r.errores.join(' | ')}` : '');
   } else if (accion === 'alternar') {
     const id = Number(form.get('fuente_id'));

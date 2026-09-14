@@ -118,17 +118,29 @@ export const proveedores = sqliteTable(
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
     nombre: text('nombre').notNull(),
-    tipo: text('tipo', { enum: ['insumos', 'servicios', 'casa_comercial'] }).notNull(),
+    tipo: text('tipo', { enum: ['insumos', 'servicios', 'casa_comercial', 'mano_obra'] }).notNull(),
+    // Especialidad de mano de obra (ALBAÑIL, ELECTRICISTA, DURLOCK…) según la planilla compartida.
+    rubro: text('rubro'),
     distritoId: integer('distrito_id').references(() => distritos.id),
+    // Ciudad textual original de la fuente, para cuando no mapea a un distrito del catálogo.
+    ciudad: text('ciudad'),
     telefono: text('telefono'),
+    correo: text('correo'),
     web: text('web'),
     direccion: text('direccion'),
     descripcion: text('descripcion'),
+    // "TODO EL PAÍS": presta servicios a nivel nacional.
+    coberturaNacional: integer('cobertura_nacional', { mode: 'boolean' }).notNull().default(false),
+    // Referencia laboral: quién proporcionó/respalda el contacto.
+    referencia: text('referencia'),
+    // Origen del registro para sincronización idempotente (ej. 'sheet-arqasun').
+    origen: text('origen'),
     fuenteId: integer('fuente_id').references(() => fuentes.id),
     estado: text('estado', { enum: ['activo', 'pendiente'] }).notNull().default('pendiente'),
     creadoEl: text('creado_el').notNull(),
+    actualizadoEl: text('actualizado_el'),
   },
-  (t) => [index('idx_proveedores_estado').on(t.estado)]
+  (t) => [index('idx_proveedores_estado').on(t.estado), index('idx_proveedores_origen').on(t.origen)]
 );
 
 export const calificaciones = sqliteTable(

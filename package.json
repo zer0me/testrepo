@@ -12,7 +12,9 @@
     "db:migrate:local": "wrangler d1 migrations apply precios-py --local",
     "db:migrate:remote": "wrangler d1 migrations apply precios-py --remote",
     "db:seed:local": "wrangler d1 execute precios-py --local --file=./src/db/seed.sql",
-    "db:seed:remote": "wrangler d1 execute precios-py --remote --file=./src/db/seed.sql"
+    "db:seed:remote": "wrangler d1 execute precios-py --remote --file=./src/db/seed.sql",
+    "db:seed-mo:local": "wrangler d1 execute precios-py --local --file=./src/db/seed-mano-obra.sql",
+    "db:seed-mo:remote": "wrangler d1 execute precios-py --remote --file=./src/db/seed-mano-obra.sql"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^12.6.0",

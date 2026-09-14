@@ -3,6 +3,7 @@ import { getDb, schema, type Db } from '../db';
 import { lunesDeSemana, ahora } from '../lib/util';
 import { recalcularReferenciaNacional } from '../lib/precios';
 import { extraerProductos, type ProductoExtraido } from './fetchers';
+import { sincronizarManoObra } from './manoObra';
 
 // Variación máxima aceptada sin revisión manual (fracción, 0.3 = 30 %).
 const UMBRAL_OUTLIER = 0.3;
@@ -13,6 +14,9 @@ export interface ResultadoScraping {
   preciosPublicados: number;
   preciosEnRevision: number;
   errores: string[];
+  // Sincronización del directorio de mano de obra (planilla ARQ-ASUN).
+  moNuevos: number;
+  moActualizados: number;
 }
 
 /** Corre el pipeline semanal completo: fetch → mapeo → normalización → publicación/borrador. */
@@ -25,13 +29,22 @@ export async function correrActualizacionSemanal(env: Env): Promise<ResultadoScr
     preciosPublicados: 0,
     preciosEnRevision: 0,
     errores: [],
+    moNuevos: 0,
+    moActualizados: 0,
   };
 
-  const fuentesScraper = await db
-    .select()
-    .from(schema.fuentes)
-    .where(and(eq(schema.fuentes.tipo, 'scraper'), eq(schema.fuentes.activa, true)))
-    .all();
+  const fuentesScraper = (
+    await db
+      .select()
+      .from(schema.fuentes)
+      .where(and(eq(schema.fuentes.tipo, 'scraper'), eq(schema.fuentes.activa, true)))
+      .all()
+  ).filter((f) => {
+    // Las fuentes formato sheet-mo alimentan el directorio de mano de obra,
+    // no la tabla de precios: las procesa sincronizarManoObra más abajo.
+    try { return !f.config || (JSON.parse(f.config) as { formato?: string }).formato !== 'sheet-mo'; }
+    catch { return true; }
+  });
 
   for (const fuente of fuentesScraper) {
     try {
@@ -77,6 +90,12 @@ export async function correrActualizacionSemanal(env: Env): Promise<ResultadoScr
   }
 
   await recalcularReferenciaNacional(db, fechaSemana, ahora());
+
+  const sync = await sincronizarManoObra(env);
+  resultado.moNuevos = sync.nuevos;
+  resultado.moActualizados = sync.actualizados;
+  if (!sync.ok && sync.error) resultado.errores.push(`Sync mano de obra — ${sync.error}`);
+
   return resultado;
 }
 

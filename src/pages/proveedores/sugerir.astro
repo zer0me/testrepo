@@ -16,16 +16,18 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const nombre = String(form.get('nombre') ?? '').trim().slice(0, 120);
   const tipo = String(form.get('tipo'));
+  const rubro = String(form.get('rubro') ?? '').trim().slice(0, 80);
   const distritoId = Number(form.get('distrito')) || null;
   const telefono = String(form.get('telefono') ?? '').trim().slice(0, 40);
   const descripcion = String(form.get('descripcion') ?? '').trim().slice(0, 500);
 
-  if (!nombre || !['insumos', 'servicios', 'casa_comercial'].includes(tipo)) {
+  if (!nombre || !['insumos', 'servicios', 'casa_comercial', 'mano_obra'].includes(tipo)) {
     error = 'Completá al menos el nombre y el tipo de proveedor.';
   } else {
     await db.insert(schema.proveedores).values({
       nombre,
-      tipo: tipo as 'insumos' | 'servicios' | 'casa_comercial',
+      tipo: tipo as 'insumos' | 'servicios' | 'casa_comercial' | 'mano_obra',
+      rubro: rubro || null,
       distritoId,
       telefono,
       descripcion,
@@ -58,10 +60,15 @@ if (Astro.request.method === 'POST') {
       <div>
         <label class="mb-1 block text-sm font-medium" for="tipo">Tipo</label>
         <select id="tipo" name="tipo" required class="w-full rounded border border-stone-300 bg-white px-3 py-2">
+          <option value="mano_obra">Mano de obra (albañil, electricista, plomero…)</option>
           <option value="insumos">Vendedor de insumos</option>
           <option value="casa_comercial">Casa comercial</option>
           <option value="servicios">Servicios varios</option>
         </select>
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium" for="rubro">Rubro / especialidad (opcional)</label>
+        <input id="rubro" name="rubro" placeholder="ALBAÑIL, ELECTRICISTA, DURLOCK…" class="w-full rounded border border-stone-300 px-3 py-2" />
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium" for="distrito">Distrito</label>

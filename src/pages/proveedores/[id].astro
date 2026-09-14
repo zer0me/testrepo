@@ -1,0 +1,167 @@
+---
+import { and, desc, eq } from 'drizzle-orm';
+import Base from '../../layouts/Base.astro';
+import Estrellas from '../../components/Estrellas.astro';
+import { getDb, schema } from '../../db';
+import { ahora } from '../../lib/util';
+
+const id = Number(Astro.params.id);
+if (!Number.isInteger(id)) return Astro.redirect('/proveedores');
+
+const db = getDb(Astro.locals.runtime.env.DB);
+const usuario = Astro.locals.usuario;
+let error: string | null = null;
+
+const proveedor = await db
+  .select()
+  .from(schema.proveedores)
+  .where(and(eq(schema.proveedores.id, id), eq(schema.proveedores.estado, 'activo')))
+  .get();
+if (!proveedor) return Astro.redirect('/proveedores');
+
+// Alta o edición de la reseña del usuario (una por usuario por proveedor).
+if (Astro.request.method === 'POST') {
+  if (!usuario) return Astro.redirect(`/auth/login?next=/proveedores/${id}`);
+  const form = await Astro.request.formData();
+  const estrellas = Number(form.get('estrellas'));
+  const comentario = String(form.get('comentario') ?? '').trim().slice(0, 1000);
+
+  if (!Number.isInteger(estrellas) || estrellas < 1 || estrellas > 5) {
+    error = 'Elegí una calificación de 1 a 5 estrellas.';
+  } else {
+    const existente = await db
+      .select({ id: schema.calificaciones.id })
+      .from(schema.calificaciones)
+      .where(and(eq(schema.calificaciones.proveedorId, id), eq(schema.calificaciones.usuarioId, usuario.id)))
+      .get();
+    if (existente) {
+      await db
+        .update(schema.calificaciones)
+        .set({ estrellas, comentario, actualizadoEl: ahora(), estado: 'publicada' })
+        .where(eq(schema.calificaciones.id, existente.id));
+    } else {
+      await db
+        .insert(schema.calificaciones)
+        .values({ proveedorId: id, usuarioId: usuario.id, estrellas, comentario, creadoEl: ahora(), actualizadoEl: ahora() });
+    }
+    return Astro.redirect(`/proveedores/${id}`);
+  }
+}
+
+const resenas = await db
+  .select({ calificacion: schema.calificaciones, autor: schema.usuarios.nombre })
+  .from(schema.calificaciones)
+  .innerJoin(schema.usuarios, eq(schema.calificaciones.usuarioId, schema.usuarios.id))
+  .where(and(eq(schema.calificaciones.proveedorId, id), eq(schema.calificaciones.estado, 'publicada')))
+  .orderBy(desc(schema.calificaciones.actualizadoEl))
+  .all();
+
+const promedio = resenas.length ? resenas.reduce((a, r) => a + r.calificacion.estrellas, 0) / resenas.length : 0;
+const miResena = usuario ? resenas.find((r) => r.calificacion.usuarioId === usuario.id) : undefined;
+
+const distrito = proveedor.distritoId
+  ? await db
+      .select({ nombre: schema.distritos.nombre, depto: schema.departamentos.nombre })
+      .from(schema.distritos)
+      .innerJoin(schema.departamentos, eq(schema.distritos.departamentoId, schema.departamentos.id))
+      .where(eq(schema.distritos.id, proveedor.distritoId))
+      .get()
+  : null;
+
+const etiquetaTipo = { insumos: 'Insumos', servicios: 'Servicios', casa_comercial: 'Casa comercial', mano_obra: 'Mano de obra' } as const;
+---
+
+<Base titulo={`${proveedor.nombre} | Proveedores`}>
+  <a href="/proveedores" class="text-sm text-stone-500 hover:text-amber-700">← Volver al directorio</a>
+
+  <div class="mt-3 mb-6 rounded-lg border border-stone-200 bg-white p-6">
+    <div class="mb-2 flex flex-wrap items-center gap-3">
+      <h1 class="text-2xl font-bold">{proveedor.nombre}</h1>
+      <span class="rounded bg-stone-100 px-2 py-0.5 text-xs text-stone-600">{etiquetaTipo[proveedor.tipo]}</span>
+      {proveedor.rubro && <span class="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{proveedor.rubro}</span>}
+    </div>
+    <Estrellas valor={promedio} cantidad={resenas.length} />
+    {proveedor.descripcion && <p class="mt-3 text-stone-700">{proveedor.descripcion}</p>}
+    <div class="mt-4 space-y-1 text-sm text-stone-600">
+      {(distrito || proveedor.ciudad) && (
+        <p>
+          📍 {proveedor.direccion ? `${proveedor.direccion} · ` : ''}
+          {distrito ? `${distrito.nombre}, ${distrito.depto}` : proveedor.ciudad}
+          {proveedor.coberturaNacional && <span class="ml-2 font-semibold text-green-700">🌍 Trabaja en todo el país</span>}
+        </p>
+      )}
+      {!distrito && !proveedor.ciudad && proveedor.coberturaNacional && <p>🌍 <span class="font-semibold text-green-700">Trabaja en todo el país</span></p>}
+      {proveedor.telefono && <p>📞 {proveedor.telefono}</p>}
+      {proveedor.correo && <p>✉️ {proveedor.correo}</p>}
+      {proveedor.web && <p>🌐 <a href={proveedor.web} rel="nofollow noopener" class="text-amber-700 underline">{proveedor.web}</a></p>}
+      {proveedor.referencia && <p class="text-stone-500">🤝 Referencia laboral: {proveedor.referencia}</p>}
+      {proveedor.actualizadoEl && <p class="text-xs text-stone-400">Actualizado el {proveedor.actualizadoEl.slice(0, 10)}</p>}
+    </div>
+  </div>
+
+  <section class="mb-6 rounded-lg border border-stone-200 bg-white p-6">
+    <h2 class="mb-3 text-lg font-bold">{miResena ? 'Tu calificación' : 'Calificá este proveedor'}</h2>
+    {error && <p class="mb-3 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+    {
+      usuario ? (
+        <form method="POST" class="space-y-3">
+          <div class="flex flex-row-reverse justify-end gap-1 text-2xl" id="selector-estrellas">
+            {[5, 4, 3, 2, 1].map((n) => (
+              <>
+                <input
+                  type="radio"
+                  name="estrellas"
+                  id={`estrella-${n}`}
+                  value={n}
+                  required
+                  checked={miResena?.calificacion.estrellas === n}
+                  class="peer sr-only"
+                />
+                <label
+                  for={`estrella-${n}`}
+                  title={`${n} estrella${n > 1 ? 's' : ''}`}
+                  class="cursor-pointer text-stone-300 transition peer-checked:text-amber-500 hover:text-amber-400 [&:hover~label]:text-amber-400"
+                >
+                  ★
+                </label>
+              </>
+            ))}
+          </div>
+          <textarea
+            name="comentario"
+            rows="3"
+            maxlength="1000"
+            placeholder="Contanos tu experiencia: precios, atención, entregas…"
+            class="w-full rounded border border-stone-300 px-3 py-2 text-sm">{miResena?.calificacion.comentario}</textarea>
+          <button class="rounded bg-amber-500 px-4 py-2 font-semibold text-stone-900 hover:bg-amber-400 cursor-pointer">
+            {miResena ? 'Actualizar calificación' : 'Publicar calificación'}
+          </button>
+        </form>
+      ) : (
+        <p class="text-sm text-stone-600">
+          <a href={`/auth/login?next=/proveedores/${id}`} class="font-semibold text-amber-700 underline">Iniciá sesión</a>
+          para calificar (no hace falta suscripción).
+        </p>
+      )
+    }
+  </section>
+
+  <section>
+    <h2 class="mb-3 text-lg font-bold">Reseñas ({resenas.length})</h2>
+    {resenas.length === 0 && <p class="text-sm text-stone-500">Todavía no hay reseñas. Sé la primera persona en calificar.</p>}
+    <div class="space-y-3">
+      {
+        resenas.map((r) => (
+          <div class="rounded-lg border border-stone-200 bg-white p-4">
+            <div class="mb-1 flex flex-wrap items-center gap-2">
+              <span class="font-semibold">{r.autor}</span>
+              <Estrellas valor={r.calificacion.estrellas} />
+              <span class="text-xs text-stone-400">{r.calificacion.actualizadoEl.slice(0, 10)}</span>
+            </div>
+            {r.calificacion.comentario && <p class="text-sm text-stone-700">{r.calificacion.comentario}</p>}
+          </div>
+        ))
+      }
+    </div>
+  </section>
+</Base>

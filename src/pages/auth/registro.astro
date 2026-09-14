@@ -1,0 +1,69 @@
+---
+import { eq } from 'drizzle-orm';
+import Base from '../../layouts/Base.astro';
+import { getDb, schema } from '../../db';
+import { hashPassword, crearSesion, COOKIE_SESION } from '../../lib/auth';
+import { ahora } from '../../lib/util';
+
+if (Astro.locals.usuario) return Astro.redirect('/cuenta');
+
+const db = getDb(Astro.locals.runtime.env.DB);
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const nombre = String(form.get('nombre') ?? '').trim();
+  const email = String(form.get('email') ?? '').trim().toLowerCase();
+  const password = String(form.get('password') ?? '');
+
+  if (!nombre || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    error = 'Completá tu nombre y un email válido.';
+  } else if (password.length < 8) {
+    error = 'La contraseña debe tener al menos 8 caracteres.';
+  } else {
+    const existente = await db.select({ id: schema.usuarios.id }).from(schema.usuarios).where(eq(schema.usuarios.email, email)).get();
+    if (existente) {
+      error = 'Ya existe una cuenta con ese email. ¿Querés iniciar sesión?';
+    } else {
+      const [nuevo] = await db
+        .insert(schema.usuarios)
+        .values({ nombre, email, passwordHash: await hashPassword(password), creadoEl: ahora() })
+        .returning({ id: schema.usuarios.id });
+      const { token, expiraEl } = await crearSesion(db, nuevo!.id);
+      Astro.cookies.set(COOKIE_SESION, token, {
+        path: '/',
+        httpOnly: true,
+        sameSite: 'lax',
+        expires: new Date(expiraEl),
+        secure: Astro.url.protocol === 'https:',
+      });
+      return Astro.redirect('/cuenta');
+    }
+  }
+}
+---
+
+<Base titulo="Crear cuenta | PreciosPY">
+  <div class="mx-auto max-w-md">
+    <h1 class="mb-4 text-2xl font-bold">Crear cuenta</h1>
+    {error && <p class="mb-4 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+    <form method="POST" class="space-y-4 rounded-lg border border-stone-200 bg-white p-6">
+      <div>
+        <label class="mb-1 block text-sm font-medium" for="nombre">Nombre</label>
+        <input id="nombre" name="nombre" required class="w-full rounded border border-stone-300 px-3 py-2" />
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium" for="email">Email</label>
+        <input id="email" name="email" type="email" required class="w-full rounded border border-stone-300 px-3 py-2" />
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium" for="password">Contraseña (mín. 8 caracteres)</label>
+        <input id="password" name="password" type="password" minlength="8" required class="w-full rounded border border-stone-300 px-3 py-2" />
+      </div>
+      <button class="w-full rounded bg-amber-500 py-2.5 font-semibold text-stone-900 hover:bg-amber-400 cursor-pointer">Crear cuenta</button>
+    </form>
+    <p class="mt-4 text-center text-sm text-stone-600">
+      ¿Ya tenés cuenta? <a href="/auth/login" class="font-semibold text-amber-700 underline">Iniciar sesión</a>
+    </p>
+  </div>
+</Base>

@@ -1,0 +1,107 @@
+---
+import type { PrecioResuelto } from '../lib/precios';
+import type { Categoria } from '../lib/tipos';
+import { formatGs } from '../lib/util';
+
+interface Props {
+  precios: PrecioResuelto[];
+  categorias: Categoria[];
+  conBuscador?: boolean;
+}
+
+const { precios, categorias, conBuscador = true } = Astro.props;
+const nombreCategoria = new Map(categorias.map((c) => [c.id, `${c.codigo} · ${c.nombre}`]));
+
+const grupos = new Map<number, PrecioResuelto[]>();
+for (const p of precios) {
+  if (!grupos.has(p.categoriaId)) grupos.set(p.categoriaId, []);
+  grupos.get(p.categoriaId)!.push(p);
+}
+
+const etiquetaOrigen: Record<string, { texto: string; clase: string; titulo: string }> = {
+  directo: { texto: 'directo', clase: 'bg-green-100 text-green-800', titulo: 'Precio relevado en el distrito seleccionado' },
+  departamental: { texto: 'depto.', clase: 'bg-sky-100 text-sky-800', titulo: 'Precio de otro distrito del mismo departamento' },
+  estimado: { texto: 'estimado', clase: 'bg-amber-100 text-amber-800', titulo: 'Referencia nacional + ajuste logístico por distancia' },
+  nacional: { texto: 'nacional', clase: 'bg-stone-100 text-stone-600', titulo: 'Precio de referencia nacional' },
+};
+---
+
+{
+  conBuscador && (
+    <input
+      type="search"
+      id="buscador-precios"
+      placeholder="Buscar ítem… (ej. cemento, hierro, jornal)"
+      class="mb-4 w-full rounded border border-stone-300 bg-white px-3 py-2 text-sm sm:max-w-md"
+    />
+  )
+}
+
+<div class="space-y-6" id="tabla-precios">
+  {
+    [...grupos.entries()].map(([catId, filas]) => (
+      <section data-grupo>
+        <h3 class="mb-1 border-b-2 border-amber-400 pb-1 text-sm font-bold uppercase tracking-wide text-stone-700">
+          {nombreCategoria.get(catId) ?? 'Otros'}
+        </h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-xs text-stone-500">
+                <th class="py-1 pr-2 font-medium">Código</th>
+                <th class="py-1 pr-2 font-medium">Ítem</th>
+                <th class="py-1 pr-2 font-medium">Unidad</th>
+                <th class="py-1 pr-2 text-right font-medium">Precio</th>
+                <th class="py-1 pr-2 text-right font-medium">Var. semanal</th>
+                <th class="py-1 font-medium">Origen</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filas.map((p) => {
+                const et = etiquetaOrigen[p.origen]!;
+                return (
+                  <tr class="border-t border-stone-100 hover:bg-amber-50/50" data-fila data-texto={`${p.codigo} ${p.nombre}`.toLowerCase()}>
+                    <td class="py-1.5 pr-2 font-mono text-xs text-stone-500">{p.codigo}</td>
+                    <td class="py-1.5 pr-2">{p.nombre}</td>
+                    <td class="py-1.5 pr-2 text-stone-500">{p.unidad}</td>
+                    <td class="py-1.5 pr-2 text-right font-semibold whitespace-nowrap">{formatGs(p.precioGs)}</td>
+                    <td class="py-1.5 pr-2 text-right whitespace-nowrap">
+                      {p.variacionPct == null ? (
+                        <span class="text-stone-300">—</span>
+                      ) : p.variacionPct > 0.05 ? (
+                        <span class="text-red-600">▲ {p.variacionPct.toFixed(1)}%</span>
+                      ) : p.variacionPct < -0.05 ? (
+                        <span class="text-green-600">▼ {Math.abs(p.variacionPct).toFixed(1)}%</span>
+                      ) : (
+                        <span class="text-stone-400">=</span>
+                      )}
+                    </td>
+                    <td class="py-1.5">
+                      <span class={`rounded px-1.5 py-0.5 text-xs ${et.clase}`} title={et.titulo}>
+                        {et.texto}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    ))
+  }
+</div>
+
+<script>
+  const buscador = document.getElementById('buscador-precios') as HTMLInputElement | null;
+  buscador?.addEventListener('input', () => {
+    const q = buscador.value.trim().toLowerCase();
+    document.querySelectorAll<HTMLElement>('#tabla-precios [data-fila]').forEach((fila) => {
+      fila.hidden = q !== '' && !(fila.dataset.texto ?? '').includes(q);
+    });
+    document.querySelectorAll<HTMLElement>('#tabla-precios [data-grupo]').forEach((grupo) => {
+      const visibles = grupo.querySelectorAll('[data-fila]:not([hidden])').length;
+      grupo.hidden = visibles === 0;
+    });
+  });
+</script>

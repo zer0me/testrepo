@@ -1,0 +1,62 @@
+---
+import Base from '../../layouts/Base.astro';
+
+// Recursos externos compartidos por la comunidad (Drive/Sheets).
+const RECURSOS = [
+  {
+    titulo: 'Planilla de Mano de Obra Calificada (ARQ-ASUN)',
+    url: 'https://docs.google.com/spreadsheets/d/1VSvfaZUXxC9HRkroQZtdR4DanMI0u4DfHxR7mosWDoE/edit?usp=sharing',
+    icono: '👷',
+    tipo: 'Google Sheets',
+    descripcion:
+      'Base colaborativa de profesionales, técnicos y empresas de la construcción: rubro, contacto, ciudad y referencia laboral. Es la fuente que alimenta la sección Mano de obra de nuestro directorio de proveedores, sincronizada semanalmente.',
+  },
+  {
+    titulo: 'Municipalidad, Ministerios, Arquitips y otros',
+    url: 'https://drive.google.com/drive/folders/1KL5b3gSuEA6VkFLZ2OvqlBiUAWhAwe5Z',
+    icono: '🏛️',
+    tipo: 'Carpeta de Drive',
+    descripcion:
+      'Documentación de trámites y normativa: requisitos municipales, ministerios y material de referencia para proyectos de arquitectura e ingeniería.',
+  },
+  {
+    titulo: 'Catastro - PY',
+    url: 'https://drive.google.com/drive/folders/1Espsm93PR0YX9gNVV7dPHj27ZyCFUArB?usp=sharing',
+    icono: '🗺️',
+    tipo: 'Carpeta de Drive',
+    descripcion: 'Material y documentación catastral del Paraguay.',
+  },
+];
+---
+
+<Base titulo="Recursos | PreciosPY" descripcion="Recursos útiles para la construcción en Paraguay: mano de obra calificada, trámites municipales y catastro.">
+  <h1 class="mb-1 text-2xl font-bold">Recursos</h1>
+  <p class="mb-6 text-sm text-stone-500">
+    Material compartido por la comunidad de arquitectura y construcción. Los enlaces abren en Google Drive / Sheets.
+  </p>
+
+  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    {
+      RECURSOS.map((r) => (
+        <a
+          href={r.url}
+          target="_blank"
+          rel="noopener nofollow"
+          class="rounded-lg border border-stone-200 bg-white p-5 transition hover:border-amber-400 hover:shadow-sm"
+        >
+          <div class="mb-2 flex items-start justify-between gap-2">
+            <span class="text-2xl">{r.icono}</span>
+            <span class="rounded bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600">{r.tipo} ↗</span>
+          </div>
+          <h2 class="mb-1 font-bold">{r.titulo}</h2>
+          <p class="text-sm text-stone-600">{r.descripcion}</p>
+        </a>
+      ))
+    }
+  </div>
+
+  <p class="mt-6 rounded border border-stone-200 bg-white p-4 text-xs text-stone-500">
+    ¿Tenés material útil para sumar acá o un contacto de mano de obra para el directorio?
+    <a href="/proveedores/sugerir" class="font-semibold text-amber-700 underline">Sugerilo desde el directorio</a>.
+  </p>
+</Base>

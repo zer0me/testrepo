@@ -1,0 +1,114 @@
+---
+import { count, countDistinct, eq, and, isNotNull } from 'drizzle-orm';
+import Base from '../../layouts/Base.astro';
+import { getDb, schema } from '../../db';
+import { lunesDeSemana } from '../../lib/util';
+
+const db = getDb(Astro.locals.runtime.env.DB);
+const semana = lunesDeSemana();
+
+const [totalItems, borradores, pendientesProv, suscriptores, cobertura, totalDistritos] = await Promise.all([
+  db.select({ n: count() }).from(schema.items).where(eq(schema.items.activo, true)).get(),
+  db.select({ n: count() }).from(schema.precios).where(eq(schema.precios.estado, 'borrador')).get(),
+  db.select({ n: count() }).from(schema.proveedores).where(eq(schema.proveedores.estado, 'pendiente')).get(),
+  db.select({ n: count() }).from(schema.suscripciones).where(eq(schema.suscripciones.estado, 'activa')).get(),
+  // Cobertura: ítems con precio directo por distrito (semana actual, publicados).
+  db
+    .select({
+      distritoId: schema.precios.distritoId,
+      nombre: schema.distritos.nombre,
+      itemsConPrecio: countDistinct(schema.precios.itemId),
+    })
+    .from(schema.precios)
+    .innerJoin(schema.distritos, eq(schema.precios.distritoId, schema.distritos.id))
+    .where(and(eq(schema.precios.fechaSemana, semana), isNotNull(schema.precios.distritoId)))
+    .groupBy(schema.precios.distritoId)
+    .all(),
+  db.select({ n: count() }).from(schema.distritos).get(),
+]);
+
+const nItems = totalItems?.n ?? 0;
+const secciones = [
+  { href: '/admin/precios', titulo: 'Cola de revisión y carga de precios', detalle: `${borradores?.n ?? 0} precios en borrador` },
+  { href: '/admin/fuentes', titulo: 'Fuentes y scraper', detalle: 'Configurar fuentes, correr actualización manual' },
+  { href: '/admin/importar', titulo: 'Importar CSV', detalle: 'Carga masiva de precios con distrito' },
+  { href: '/admin/proveedores', titulo: 'Proveedores y reseñas', detalle: `${pendientesProv?.n ?? 0} sugerencias pendientes` },
+];
+---
+
+<Base titulo="Admin | PreciosPY">
+  <h1 class="mb-6 text-2xl font-bold">Panel de administración</h1>
+
+  <div class="mb-8 grid gap-4 sm:grid-cols-4">
+    <div class="rounded-lg border border-stone-200 bg-white p-4">
+      <p class="text-2xl font-bold">{nItems}</p>
+      <p class="text-sm text-stone-500">ítems activos</p>
+    </div>
+    <div class="rounded-lg border border-stone-200 bg-white p-4">
+      <p class="text-2xl font-bold">{borradores?.n ?? 0}</p>
+      <p class="text-sm text-stone-500">precios por revisar</p>
+    </div>
+    <div class="rounded-lg border border-stone-200 bg-white p-4">
+      <p class="text-2xl font-bold">{suscriptores?.n ?? 0}</p>
+      <p class="text-sm text-stone-500">suscripciones activas</p>
+    </div>
+    <div class="rounded-lg border border-stone-200 bg-white p-4">
+      <p class="text-2xl font-bold">{cobertura.length}/{totalDistritos?.n ?? 0}</p>
+      <p class="text-sm text-stone-500">distritos con precio directo esta semana</p>
+    </div>
+  </div>
+
+  <div class="mb-8 grid gap-4 sm:grid-cols-2">
+    {
+      secciones.map((s) => (
+        <a href={s.href} class="rounded-lg border border-stone-200 bg-white p-5 hover:border-amber-400">
+          <h2 class="font-bold">{s.titulo}</h2>
+          <p class="text-sm text-stone-500">{s.detalle}</p>
+        </a>
+      ))
+    }
+  </div>
+
+  <section>
+    <h2 class="mb-3 text-lg font-bold">Mapa de cobertura — semana {semana}</h2>
+    <p class="mb-3 text-sm text-stone-500">
+      Ítems con precio directo relevado por distrito. Priorizá conseguir fuentes donde la cobertura es baja:
+      el resto se sirve con precio estimado.
+    </p>
+    <div class="overflow-x-auto rounded-lg border border-stone-200 bg-white">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-stone-200 text-left text-xs text-stone-500">
+            <th class="p-2 font-medium">Distrito</th>
+            <th class="p-2 text-right font-medium">Ítems con precio directo</th>
+            <th class="p-2 font-medium">Cobertura</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            cobertura
+              .sort((a, b) => b.itemsConPrecio - a.itemsConPrecio)
+              .map((c) => {
+                const pct = nItems ? Math.round((c.itemsConPrecio / nItems) * 100) : 0;
+                return (
+                  <tr class="border-t border-stone-100">
+                    <td class="p-2">{c.nombre}</td>
+                    <td class="p-2 text-right">{c.itemsConPrecio} / {nItems}</td>
+                    <td class="p-2">
+                      <div class="h-2 w-40 overflow-hidden rounded bg-stone-100">
+                        <div class="h-full bg-amber-500" style={`width:${pct}%`} />
+                      </div>
+                      <span class="text-xs text-stone-500">{pct}%</span>
+                    </td>
+                  </tr>
+                );
+              })
+          }
+          {cobertura.length === 0 && (
+            <tr><td colspan="3" class="p-4 text-stone-500">Ningún distrito tiene precio directo esta semana.</td></tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</Base>

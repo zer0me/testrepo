@@ -1,0 +1,138 @@
+---
+import { eq } from 'drizzle-orm';
+import Base from '../../layouts/Base.astro';
+import { getDb, schema } from '../../db';
+import { listarDistritos } from '../../lib/distrito';
+import { correrActualizacionSemanal } from '../../scraper';
+
+const env = Astro.locals.runtime.env;
+const db = getDb(env.DB);
+let mensaje: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const accion = String(form.get('accion'));
+
+  if (accion === 'correr-scraper') {
+    const r = await correrActualizacionSemanal(env);
+    mensaje =
+      `Scraper ejecutado: ${r.fuentesOk} fuentes OK, ${r.fuentesError} con error, ` +
+      `${r.preciosPublicados} precios publicados, ${r.preciosEnRevision} a revisión. ` +
+      `Sync mano de obra: ${r.moNuevos} nuevos (pendientes de aprobación), ${r.moActualizados} actualizados.` +
+      (r.errores.length ? ` Errores: ${r.errores.join(' | ')}` : '');
+  } else if (accion === 'alternar') {
+    const id = Number(form.get('fuente_id'));
+    const fuente = await db.select().from(schema.fuentes).where(eq(schema.fuentes.id, id)).get();
+    if (fuente) {
+      await db.update(schema.fuentes).set({ activa: !fuente.activa }).where(eq(schema.fuentes.id, id));
+      mensaje = `Fuente "${fuente.nombre}" ${fuente.activa ? 'desactivada' : 'activada'}.`;
+    }
+  } else if (accion === 'crear') {
+    const nombre = String(form.get('nombre') ?? '').trim();
+    const config = String(form.get('config') ?? '').trim();
+    const distritoId = Number(form.get('distrito_id')) || null;
+    if (nombre && config) {
+      try {
+        JSON.parse(config);
+        await db.insert(schema.fuentes).values({
+          nombre,
+          tipo: 'scraper',
+          distritoId,
+          config,
+          autoPublicar: form.get('auto_publicar') === 'on',
+          activa: true,
+        });
+        mensaje = `Fuente "${nombre}" creada. Ahora mapeá sus productos a ítems (tabla mapeo_fuente_item).`;
+      } catch {
+        mensaje = 'La config no es JSON válido.';
+      }
+    } else {
+      mensaje = 'Completá nombre y config JSON.';
+    }
+  }
+}
+
+const [fuentes, distritos] = await Promise.all([db.select().from(schema.fuentes).all(), listarDistritos(db)]);
+const nombreDistrito = new Map(distritos.map((d) => [d.id, d.nombre]));
+---
+
+<Base titulo="Fuentes | Admin">
+  <a href="/admin" class="text-sm text-stone-500 hover:text-amber-700">← Panel</a>
+  <div class="mt-2 mb-4 flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-2xl font-bold">Fuentes y scraper</h1>
+    <form method="POST">
+      <button name="accion" value="correr-scraper" class="rounded bg-stone-900 px-4 py-2 text-sm font-semibold text-amber-400 hover:bg-stone-700 cursor-pointer">
+        ▶ Correr actualización ahora
+      </button>
+    </form>
+  </div>
+  {mensaje && <p class="mb-4 rounded border border-sky-300 bg-sky-50 p-3 text-sm text-sky-900">{mensaje}</p>}
+
+  <section class="mb-8 overflow-x-auto rounded-lg border border-stone-200 bg-white">
+    <table class="w-full text-sm">
+      <thead>
+        <tr class="border-b border-stone-200 text-left text-xs text-stone-500">
+          <th class="p-2 font-medium">Fuente</th>
+          <th class="p-2 font-medium">Tipo</th>
+          <th class="p-2 font-medium">Zona</th>
+          <th class="p-2 font-medium">Auto-publica</th>
+          <th class="p-2 font-medium">Estado</th>
+          <th class="p-2 font-medium"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          fuentes.map((f) => (
+            <tr class="border-t border-stone-100">
+              <td class="p-2 font-medium">{f.nombre}</td>
+              <td class="p-2 text-stone-500">{f.tipo}</td>
+              <td class="p-2 text-stone-500">{f.distritoId ? nombreDistrito.get(f.distritoId) : 'Nacional'}</td>
+              <td class="p-2">{f.autoPublicar ? 'Sí' : 'No (a revisión)'}</td>
+              <td class="p-2">
+                <span class={`rounded px-1.5 py-0.5 text-xs ${f.activa ? 'bg-green-100 text-green-800' : 'bg-stone-100 text-stone-500'}`}>
+                  {f.activa ? 'activa' : 'inactiva'}
+                </span>
+              </td>
+              <td class="p-2 text-right">
+                {f.tipo === 'scraper' && (
+                  <form method="POST" class="inline">
+                    <input type="hidden" name="fuente_id" value={f.id} />
+                    <button name="accion" value="alternar" class="text-xs text-amber-700 underline cursor-pointer">
+                      {f.activa ? 'Desactivar' : 'Activar'}
+                    </button>
+                  </form>
+                )}
+              </td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </section>
+
+  <section class="rounded-lg border border-stone-200 bg-white p-6">
+    <h2 class="mb-3 text-lg font-bold">Agregar fuente scraper</h2>
+    <p class="mb-3 text-xs text-stone-500">
+      Config JSON del fetcher genérico. Ejemplo:
+      <code class="rounded bg-stone-100 px-1">
+        {'{"formato":"json","url":"https://…/catalogo.json","rutaLista":"productos","campoNombre":"nombre","campoPrecio":"precio"}'}
+      </code>
+      — para HTML usar <code class="rounded bg-stone-100 px-1">{'{"formato":"html","url":"…","patron":"regex con (?<nombre>…) y (?<precio>…)"}'}</code>
+    </p>
+    <form method="POST" class="space-y-3">
+      <input type="hidden" name="accion" value="crear" />
+      <div class="grid gap-3 sm:grid-cols-2">
+        <input name="nombre" placeholder="Nombre de la fuente" required class="rounded border border-stone-300 px-3 py-2 text-sm" />
+        <select name="distrito_id" class="rounded border border-stone-300 bg-white px-3 py-2 text-sm">
+          <option value="">Cobertura nacional</option>
+          {distritos.map((d) => <option value={d.id}>{d.nombre} · {d.departamento}</option>)}
+        </select>
+      </div>
+      <textarea name="config" rows="3" required placeholder='{"formato":"json","url":"…"}' class="w-full rounded border border-stone-300 px-3 py-2 font-mono text-xs"></textarea>
+      <label class="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="auto_publicar" /> Publicar sin revisión (fuente confiable)
+      </label>
+      <button class="rounded bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-900 hover:bg-amber-400 cursor-pointer">Crear fuente</button>
+    </form>
+  </section>
+</Base>

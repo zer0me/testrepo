@@ -1,0 +1,53 @@
+---
+import { eq } from 'drizzle-orm';
+import Base from '../../layouts/Base.astro';
+import { getDb, schema } from '../../db';
+import { verificarPassword, crearSesion, COOKIE_SESION } from '../../lib/auth';
+
+if (Astro.locals.usuario) return Astro.redirect('/cuenta');
+
+const db = getDb(Astro.locals.runtime.env.DB);
+const next = Astro.url.searchParams.get('next') ?? '/precios';
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const email = String(form.get('email') ?? '').trim().toLowerCase();
+  const password = String(form.get('password') ?? '');
+
+  const usuario = await db.select().from(schema.usuarios).where(eq(schema.usuarios.email, email)).get();
+  if (usuario && (await verificarPassword(password, usuario.passwordHash))) {
+    const { token, expiraEl } = await crearSesion(db, usuario.id);
+    Astro.cookies.set(COOKIE_SESION, token, {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      expires: new Date(expiraEl),
+      secure: Astro.url.protocol === 'https:',
+    });
+    return Astro.redirect(next.startsWith('/') ? next : '/precios');
+  }
+  error = 'Email o contraseña incorrectos.';
+}
+---
+
+<Base titulo="Iniciar sesión | PreciosPY">
+  <div class="mx-auto max-w-md">
+    <h1 class="mb-4 text-2xl font-bold">Iniciar sesión</h1>
+    {error && <p class="mb-4 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+    <form method="POST" class="space-y-4 rounded-lg border border-stone-200 bg-white p-6">
+      <div>
+        <label class="mb-1 block text-sm font-medium" for="email">Email</label>
+        <input id="email" name="email" type="email" required class="w-full rounded border border-stone-300 px-3 py-2" />
+      </div>
+      <div>
+        <label class="mb-1 block text-sm font-medium" for="password">Contraseña</label>
+        <input id="password" name="password" type="password" required class="w-full rounded border border-stone-300 px-3 py-2" />
+      </div>
+      <button class="w-full rounded bg-amber-500 py-2.5 font-semibold text-stone-900 hover:bg-amber-400 cursor-pointer">Ingresar</button>
+    </form>
+    <p class="mt-4 text-center text-sm text-stone-600">
+      ¿No tenés cuenta? <a href="/auth/registro" class="font-semibold text-amber-700 underline">Crear cuenta</a>
+    </p>
+  </div>
+</Base>

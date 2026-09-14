@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "precios-construccion-py",
+  "compatibility_date": "2025-04-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "./dist/_worker.js/index.js",
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./dist"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "precios-py",
+      // Reemplazar con el ID real al crear la base: wrangler d1 create precios-py
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "triggers": {
+    // Lunes 06:00 (hora PY = UTC-4 → 10:00 UTC): actualización semanal de precios.
+    // Diario 12:00 UTC: recordatorios de renovación de suscripciones.
+    "crons": ["0 10 * * 1", "0 12 * * *"]
+  },
+  "vars": {
+    // Cotización Gs./USD usada para convertir los planes (USD 1/mes, USD 10/año).
+    "TIPO_CAMBIO_GS": "7300",
+    // Emails con rol admin (separados por coma). Al iniciar sesión obtienen acceso a /admin.
+    "ADMIN_EMAILS": "ale.nubri@gmail.com",
+    // "sandbox" | "produccion"
+    "PAGOPAR_AMBIENTE": "sandbox",
+    "SITE_URL": "http://localhost:4321"
+  },
+  "observability": { "enabled": true }
+  // Secrets (configurar con `wrangler secret put <NOMBRE>`):
+  //   PAGOPAR_PUBLIC_KEY, PAGOPAR_PRIVATE_KEY
+}
